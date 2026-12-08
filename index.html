@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>汎用デジタル教科書・学習支援プラットフォーム</title>
+  <link rel="stylesheet" href="./style.css" />
+  <!-- PDF.js (UMD Build via CDNJS - ビルド不要) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 最上段：グローバルヘッダー -->
+    <header class="global-header">
+      <div class="header-left">
+        <button id="btnOpenShelf" class="btn btn-primary btn-sm" type="button">
+          📚 本棚
+        </button>
+        <h1 id="headerBookTitle" class="header-title">汎用デジタル教科書</h1>
+      </div>
+
+      <div class="header-center">
+        <button id="btnToggleToc" class="btn btn-dark btn-xs" type="button" title="目次ジャンプ">📑 目次</button>
+        <div class="header-page-nav">
+          <button id="btnPrevPage" class="btn btn-ghost btn-xs" type="button" title="前のページ">◀</button>
+          <input id="inputPageNum" type="number" min="1" value="1" class="page-input dark" />
+          <span id="labelTotalPages" class="total-pages-dark">/ 1</span>
+          <button id="btnNextPage" class="btn btn-ghost btn-xs" type="button" title="次のページ">▶</button>
+        </div>
+        <div class="header-zoom-nav">
+          <button id="btnZoomOut" class="btn btn-ghost btn-xs" type="button" title="縮小">－</button>
+          <span id="labelZoom" class="zoom-label-dark">115%</span>
+          <button id="btnZoomIn" class="btn btn-ghost btn-xs" type="button" title="拡大">＋</button>
+        </div>
+        <button id="btnScrollDir" class="btn btn-dark btn-xs" type="button" title="縦・横スクロール切替">
+          ↕ 縦スクロール
+        </button>
+      </div>
+
+      <div class="header-right">
+        <button id="btnToggleFloating" class="btn btn-ghost icon-btn" type="button" title="パネルをフローティング切替">
+          ⤢
+        </button>
+        <button id="btnToggleDrawer" class="btn btn-dark btn-xs" type="button">
+          学習パネルを隠す
+        </button>
+      </div>
+    </header>
+
+    <!-- 2段目：資料直上の独立書き込み専用ペンツールバー（横スクロール対応） -->
+    <div id="penTopbar" class="pen-topbar">
+      <div class="pen-topbar-inner">
+        <!-- Undo / Redo -->
+        <div class="tb-group">
+          <button id="btnUndo" class="tb-btn" type="button" disabled title="元に戻す">↩</button>
+          <button id="btnRedo" class="tb-btn" type="button" disabled title="やり直す">↪</button>
+        </div>
+
+        <span class="tb-divider"></span>
+
+        <!-- 描画ツール群 -->
+        <div class="tb-group" id="toolGrid">
+          <button class="tb-btn active" data-tool="pen" type="button" title="ボールペン">🖊️ ペン</button>
+          <button class="tb-btn" data-tool="highlighter" type="button" title="蛍光ペン">🖍️ 蛍光</button>
+          <button class="tb-btn" data-tool="memoryMarker" type="button" title="暗記用マーカー">🕶️ 暗記</button>
+          <button class="tb-btn" data-tool="shape" type="button" title="図形・直線">📐 図形</button>
+          <button class="tb-btn" data-tool="lasso" type="button" title="投げ縄移動">➰ 投げ縄</button>
+          <button class="tb-btn" data-tool="eraserStroke" type="button" title="線単位消しゴム">🧽 線消</button>
+          <button class="tb-btn" data-tool="eraserPartial" type="button" title="部分消しゴム">🩹 部分消</button>
+          <button class="tb-btn" data-tool="snipCard" type="button" title="範囲切り抜きで単語カード作成">✂️ 単語化</button>
+        </div>
+
+        <span class="tb-divider"></span>
+
+        <!-- デジタル赤シート -->
+        <div class="tb-group">
+          <button id="btnMemoryHideToggle" class="tb-btn tb-amber" type="button" title="デジタル赤シートON/OFF">
+            🟥 赤シート: OFF
+          </button>
+        </div>
+
+        <span class="tb-divider"></span>
+
+        <!-- クイックカラーパレット -->
+        <div id="colorPalette" class="tb-group tb-colors"></div>
+
+        <span class="tb-divider"></span>
+
+        <!-- ペン詳細設定・レイヤー管理・パームリジェクション -->
+        <div class="tb-group">
+          <button id="btnPenDetailPop" class="tb-btn tb-accent" type="button">
+            ⚙️ 太さ/設定 <span id="labelCurrentPx" class="tb-pill">2.5px</span>
+          </button>
+          <button id="btnLayerPop" class="tb-btn" type="button">
+            🗂️ <span id="labelActiveLayer">レイヤー1</span>
+          </button>
+          <button id="btnPalmToggle" class="tb-btn tb-palm on" type="button" title="ON: 指でスクロール・ペンで描画">
+            ✋ ペン専用: ON
+          </button>
+        </div>
+
+        <!-- 投げ縄選択時アクション -->
+        <div id="selectionBar" class="tb-group tb-selection hidden">
+          <span id="selectionCountText">0本選択</span>
+          <button id="btnDeleteSelected" class="btn btn-danger btn-xs" type="button">🗑 削除</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 上部ツールバー用ポップオーバー①：ペン太さ・長押し補正・蛍光モード・図形・カスタム色 -->
+    <div id="penDetailPopover" class="topbar-popover hidden">
+      <div class="popover-header">
+        <strong>⚙️ ペン・図形・カラー詳細設定</strong>
+        <button id="btnClosePenPop" class="btn btn-ghost btn-xs" type="button">✕</button>
+      </div>
+      <div class="popover-body">
+        <div class="option-card">
+          <div class="opt-row">
+            <label class="opt-label" for="inputPenWidthNum">ボールペン太さ (PX自由指定)</label>
+            <div class="px-input-wrap">
+              <input id="inputPenWidthNum" type="number" min="0.5" max="40" step="0.5" value="2.5" class="num-input" />
+              <span>px</span>
+            </div>
+          </div>
+          <input id="inputPenWidthRange" type="range" min="0.5" max="24" step="0.5" value="2.5" class="range-input" />
+          <label class="check-row">
+            <span>✨ 描画後の長押しで直線・図形化</span>
+            <input id="chkLongPressSnap" type="checkbox" checked />
+          </label>
+        </div>
+
+        <div class="option-card">
+          <div class="opt-row">
+            <label class="opt-label" for="inputHlWidthNum">蛍光・暗記マーカー幅 (PX)</label>
+            <div class="px-input-wrap">
+              <input id="inputHlWidthNum" type="number" min="4" max="60" step="1" value="18" class="num-input" />
+              <span>px</span>
+            </div>
+          </div>
+          <input id="inputHlWidthRange" type="range" min="6" max="48" step="1" value="18" class="range-input" />
+          <div class="sub-label">マーカー描画モード</div>
+          <div class="row-2">
+            <button class="seg-btn active" data-hlmode="straight" type="button">直線描画</button>
+            <button class="seg-btn" data-hlmode="free" type="button">フリー描画</button>
+          </div>
+        </div>
+
+        <div class="option-card">
+          <div class="sub-label">図形プリセット（流れ図トレース対応）</div>
+          <div class="shape-grid">
+            <button class="seg-btn active" data-shape="line" type="button">直線</button>
+            <button class="seg-btn" data-shape="arrow" type="button">矢印</button>
+            <button class="seg-btn" data-shape="rect" type="button">四角形</button>
+            <button class="seg-btn" data-shape="diamond" type="button">ひし形(分岐)</button>
+            <button class="seg-btn" data-shape="ellipse" type="button">円・楕円</button>
+          </div>
+        </div>
+
+        <div class="option-card">
+          <div class="sub-label">カスタムカラー追加</div>
+          <div class="custom-color-row">
+            <input id="inputCustomColor" type="color" value="#f59e0b" class="color-picker" />
+            <button id="btnAddCustomColor" class="btn btn-outline btn-xs flex-1" type="button">
+              ＋ この色をパレットに追加
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 上部ツールバー用ポップオーバー②：多層レイヤー管理 -->
+    <div id="layerPopover" class="topbar-popover hidden">
+      <div class="popover-header">
+        <strong>🗂️ 多層レイヤー管理（現在 P.<span id="layerPopPage">1</span>）</strong>
+        <button id="btnCloseLayerPop" class="btn btn-ghost btn-xs" type="button">✕</button>
+      </div>
+      <div class="popover-body">
+        <div id="layerList" class="layer-list"></div>
+        <div class="add-row" style="margin-top:8px;">
+          <input id="inputNewLayerName" type="text" placeholder="新レイヤー名（例: 3周目直前）" class="text-input flex-1" />
+          <button id="btnAddLayer" class="btn btn-dark btn-xs" type="button">＋ 追加</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- メイン2ペインワークスペース -->
+    <div class="workspace">
+      <!-- 左〜中央：連続スクロールPDF＆手書きエリア -->
+      <main class="viewer-pane">
+        <!-- 目次オーバーレイ -->
+        <aside id="tocOverlay" class="toc-overlay hidden">
+          <div class="toc-header">
+            <span>📑 目次ジャンプ</span>
+            <button id="btnCloseToc" class="btn btn-ghost btn-xs" type="button">✕</button>
+          </div>
+          <div id="tocList" class="toc-list"></div>
+        </aside>
+
+        <!-- トースト通知 / 案内バナー -->
+        <div id="toastBanner" class="toast-banner hidden"></div>
+        <div id="snipHintBanner" class="snip-banner hidden">
+          ✂️ PDF上の覚えたい箇所をドラッグして四角く囲むと単語カードに登録できます
+        </div>
+
+        <!-- 連続スクロールビューポート -->
+        <div id="viewerScroll" class="viewer-scroll mode-vertical">
+          <!-- 未読込時プレースホルダ -->
+          <div id="emptyViewerState" class="empty-viewer">
+            <div class="empty-card">
+              <div class="empty-icon">📖</div>
+              <h2>PDF教材を読み込んで学習を始めましょう</h2>
+              <p>左上の「📚 本棚」から任意のPDF問題集・プリントを読み込めます。<br />縦・横の連続スクロールと、画面上部のペンバーによる快適な直接書き込みに対応しています。</p>
+              <button id="btnEmptyOpenShelf" class="btn btn-primary" type="button">PDFを選択して開く</button>
+            </div>
+          </div>
+
+          <!-- 全ページ連続コンテナ -->
+          <div id="pagesFlow" class="pages-flow mode-vertical hidden"></div>
+        </div>
+      </main>
+
+      <!-- 右：独立スクロール学習パネル（単語・問題生成・CBT/分析/保存の3タブ） -->
+      <aside id="sideDrawer" class="side-drawer">
+        <nav class="drawer-tabs cols-3">
+          <button class="drawer-tab active" data-tab="flashcards" type="button">
+            <span class="tab-icon">🗂️</span>
+            <span>単語</span>
+          </button>
+          <button class="drawer-tab" data-tab="generator" type="button">
+            <span class="tab-icon">⚡</span>
+            <span>問題生成</span>
+          </button>
+          <button class="drawer-tab" data-tab="cbt" type="button">
+            <span class="tab-icon">📝</span>
+            <span>CBT/管理</span>
+          </button>
+        </nav>
+
+        <!-- パネル内部は縦横回転しても常に独立スクロール -->
+        <div id="drawerBody" class="drawer-body">
+          <div id="drawerNoBookNotice" class="muted-box">
+            先にPDFファイルを読み込むと単語帳・無限問題生成・CBT模試パネルが有効になります。
+          </div>
+
+          <!-- タブ1：単語・用語マスター -->
+          <section id="tab-flashcards" class="tab-panel hidden">
+            <div class="summary-bar">
+              <div class="summary-stat">
+                習得率: <strong id="fcMasteredRate">0%</strong>
+                <span id="fcMasteredFraction" class="muted-text">(0/0)</span>
+              </div>
+              <div class="mini-tabs">
+                <button class="mini-tab active" data-fcmode="flashcard" type="button">カード</button>
+                <button class="mini-tab" data-fcmode="quiz" type="button">4択</button>
+                <button class="mini-tab" data-fcmode="create" type="button">＋追加</button>
+              </div>
+            </div>
+
+            <div id="fcFilterBox" class="section-block">
+              <select id="selectFcCategory" class="select-input"></select>
+              <label class="check-row small-check">
+                <input id="chkFcNearPage" type="checkbox" />
+                <span id="labelFcNearPage">現在ページの前後3ページのみ絞り込む</span>
+              </label>
+            </div>
+
+            <!-- フラッシュカード本体 -->
+            <div id="fcCardView" class="section-block">
+              <div id="fcEmptyNotice" class="muted-box hidden">
+                該当する単語カードがありません。<br />「CBT/管理」から全商情処1級パックを適用するか、「＋追加」から作成してください。
+              </div>
+              <div id="fcActiveWrap" class="hidden">
+                <div class="card-meta-row">
+                  <span id="fcCardCategory" class="badge blue">単元</span>
+                  <span id="fcCardCounter" class="muted-text">1 / 1</span>
+                </div>
+                <div id="fcFlipCard" class="flashcard">
+                  <div class="fc-side-label">
+                    <span id="fcSideText">表面（用語・問題）</span>
+                    <span>↻ タップでめくる</span>
+                  </div>
+                  <div class="fc-content">
+                    <img id="fcCardImage" class="fc-image hidden" alt="切り抜き画像" />
+                    <div id="fcCardBody" class="fc-body"></div>
+                  </div>
+                  <div class="fc-footer">
+                    <span class="muted-text">間隔反復学習</span>
+                    <button id="btnFcJumpPage" class="link-btn" type="button">📖 P.1 を確認</button>
+                  </div>
+                </div>
+                <div class="rate-grid">
+                  <button class="rate-btn red" data-rate="Again" type="button">
+                    <strong>未習得</strong><span>すぐ再出題</span>
+                  </button>
+                  <button class="rate-btn amber" data-rate="Review" type="button">
+                    <strong>あやふや</strong><span>2日後</span>
+                  </button>
+                  <button class="rate-btn green" data-rate="Perfect" type="button">
+                    <strong>覚えた</strong><span>7日後</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4択テスト -->
+            <div id="fcQuizView" class="section-block hidden">
+              <div id="fcQuizCard" class="white-card">
+                <div class="card-meta-row">
+                  <span class="badge blue">✨ 4択スピードチェック</span>
+                  <button id="btnQuizJumpPage" class="link-btn" type="button">P.1</button>
+                </div>
+                <div id="fcQuizPrompt" class="quiz-prompt"></div>
+              </div>
+              <div id="fcQuizOptions" class="quiz-options"></div>
+              <button id="btnFcQuizNext" class="btn btn-primary full-btn hidden" type="button">次の問題へ</button>
+            </div>
+
+            <!-- 新規カード作成 -->
+            <form id="fcCreateForm" class="option-card hidden">
+              <div class="opt-row">
+                <strong class="opt-label">新規単語カードを登録</strong>
+                <button id="btnClearPendingSnip" class="link-btn red-text hidden" type="button">切り抜き解除</button>
+              </div>
+              <div id="pendingSnipPreview" class="snip-preview hidden">
+                <div class="sub-label">PDFから切り抜いた画像（表面に表示）</div>
+                <img id="pendingSnipImg" alt="切り抜きプレビュー" />
+              </div>
+              <label class="field-label">表面（用語・問題）</label>
+              <textarea id="inputFcFront" rows="2" required class="textarea-input" placeholder="例：MTBFとMTTRの稼働率公式は？"></textarea>
+              <label class="field-label">裏面（解答・解説）</label>
+              <textarea id="inputFcBack" rows="3" required class="textarea-input" placeholder="例：MTBF ÷ (MTBF ＋ MTTR)"></textarea>
+              <div class="row-2">
+                <div>
+                  <label class="field-label">単元タグ</label>
+                  <input id="inputFcCategory" type="text" value="自作カード" class="text-input" />
+                </div>
+                <div>
+                  <label class="field-label">参照ページ</label>
+                  <input id="inputFcPage" type="number" min="1" value="1" class="text-input" />
+                </div>
+              </div>
+              <button class="btn btn-success full-btn" type="submit">単語帳に保存</button>
+            </form>
+          </section>
+
+          <!-- タブ2：無限問題生成・演習 -->
+          <section id="tab-generator" class="tab-panel hidden">
+            <div class="seg-bar">
+              <button class="seg-btn active" data-genmode="calc" type="button">🧮 無限計算ドリル</button>
+              <button class="seg-btn" data-genmode="shuffle" type="button">💻 流れ図・VBA演習</button>
+            </div>
+
+            <!-- 計算ジェネレータ -->
+            <div id="genCalcView" class="section-block">
+              <div id="genEmptyNotice" class="muted-box hidden">
+                教材パック（JSON）を読み込むと無限計算ドリルが利用できます。
+              </div>
+              <div id="genActiveWrap" class="hidden">
+                <div class="add-row">
+                  <select id="selectGenerator" class="select-input flex-1"></select>
+                  <button id="btnRegenerate" class="btn btn-primary btn-xs" type="button">↻ 類題生成</button>
+                </div>
+
+                <div class="white-card">
+                  <div class="card-meta-row">
+                    <span id="genCategoryBadge" class="badge indigo">計算</span>
+                    <button id="btnGenJumpPage" class="link-btn" type="button">📖 解説 P.1</button>
+                  </div>
+                  <p id="genQuestionText" class="question-text"></p>
+                  <form id="genAnswerForm" class="add-row">
+                    <input id="inputGenAnswer" type="text" placeholder="解答を入力..." class="text-input mono flex-1" />
+                    <span id="labelGenUnit" class="unit-label"></span>
+                    <button class="btn btn-dark btn-xs" type="submit">判定</button>
+                  </form>
+                  <div id="genJudgeBox" class="judge-box hidden"></div>
+                </div>
+
+                <!-- 手書きスクラッチパッド -->
+                <div class="scratchpad-card">
+                  <div class="scratchpad-header">
+                    <span>✍️ 手書き計算メモ</span>
+                    <div class="pad-controls">
+                      <button class="pad-color active" data-padcolor="#1e293b" style="background:#1e293b" type="button"></button>
+                      <button class="pad-color" data-padcolor="#ef4444" style="background:#ef4444" type="button"></button>
+                      <button class="pad-color" data-padcolor="#2563eb" style="background:#2563eb" type="button"></button>
+                      <button id="btnClearPad" class="btn btn-ghost btn-xs" type="button" title="消去">🗑</button>
+                    </div>
+                  </div>
+                  <canvas id="scratchpadCanvas" width="560" height="260" class="scratchpad-canvas"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <!-- 流れ図・VBAシャッフル演習 -->
+            <div id="genShuffleView" class="section-block hidden">
+              <div class="option-card">
+                <label class="check-row small-check">
+                  <input id="chkWeakOnly" type="checkbox" />
+                  <span id="labelWeakCount">🔥 弱点克服モード（誤答のみ: 0問）</span>
+                </label>
+              </div>
+              <div id="shuffleEmptyNotice" class="muted-box hidden"></div>
+              <div id="shuffleActiveWrap" class="hidden">
+                <div class="white-card">
+                  <div class="card-meta-row">
+                    <span id="shufCategory" class="badge purple">流れ図</span>
+                    <button id="btnShufJumpPage" class="link-btn" type="button">📖 P.1</button>
+                  </div>
+                  <div id="shufTitle" class="shuf-title"></div>
+                  <p id="shufPrompt" class="question-text"></p>
+                  <pre id="shufCode" class="code-box hidden"></pre>
+                </div>
+                <div id="shufOptions" class="quiz-options"></div>
+                <div id="shufExplanation" class="option-card hidden"></div>
+                <button id="btnShufNext" class="btn btn-primary full-btn hidden" type="button">次の問題へ（選択肢再シャッフル）</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- タブ3：CBT模擬試験・弱点分析・データ管理 -->
+          <section id="tab-cbt" class="tab-panel hidden">
+            <div class="seg-bar cols-3">
+              <button class="seg-btn active" data-cbtview="exam" type="button">CBT模試</button>
+              <button class="seg-btn" data-cbtview="dashboard" type="button">弱点分析</button>
+              <button class="seg-btn" data-cbtview="data" type="button">パック/保存</button>
+            </div>
+
+            <!-- CBT模擬試験 -->
+            <div id="cbtExamView" class="section-block">
+              <div id="cbtEmptyNotice" class="muted-box hidden">
+                <p>CBT模擬試験データがまだ読み込まれていません。</p>
+                <button id="btnCbtLoadBuiltIn" class="btn btn-primary btn-xs" type="button" style="margin-top:8px;">
+                  全商情処1級サンプルパックを適用
+                </button>
+              </div>
+              <div id="cbtActiveWrap" class="hidden">
+                <div class="add-row">
+                  <select id="selectCbtExam" class="select-input flex-1"></select>
+                  <button id="btnStartExam" class="btn btn-primary btn-xs" type="button">▶ 開始</button>
+                  <button id="btnFinishExam" class="btn btn-success btn-xs hidden" type="button">✓ 採点</button>
+                </div>
+                <div class="timer-bar">
+                  <span>⏱️ 残り時間</span>
+                  <strong id="labelExamTimer" class="timer-clock">60:00</strong>
+                </div>
+                <div id="cbtScoreSummary" class="alert-card blue hidden"></div>
+                <div id="cbtQuestionList" class="cbt-list"></div>
+              </div>
+            </div>
+
+            <!-- 弱点分析ダッシュボード -->
+            <div id="cbtDashboardView" class="section-block hidden">
+              <div class="row-2">
+                <div class="stat-card">
+                  <div class="stat-label">累計学習時間</div>
+                  <div class="stat-value"><span id="dashStudyMin">0</span><small>分</small></div>
+                </div>
+                <div class="stat-card">
+                  <div class="stat-label">単語習得率</div>
+                  <div class="stat-value green-text"><span id="dashMasteredRate">0</span><small>%</small></div>
+                </div>
+              </div>
+              <div class="white-card">
+                <div class="sub-label">分野別正答率レーダーチャート</div>
+                <div id="radarChartContainer" class="radar-wrap"></div>
+              </div>
+              <div id="weakCategoriesBox" class="alert-card amber-col hidden"></div>
+              <div id="examHistoryBox" class="section-block"></div>
+            </div>
+
+            <!-- プラグインパック＆バックアップ管理 -->
+            <div id="cbtDataView" class="section-block hidden">
+              <div class="alert-card blue-col">
+                <div class="alert-title">📦 教材プラグインパック（pack_*.json）</div>
+                <div class="alert-sub">目次・単語カード・ランダム計算問題・CBT解答データを外部JSONから読み込みます。</div>
+                <input id="inputPackFile" type="file" accept="application/json,.json" class="hidden" />
+                <button id="btnImportPack" class="btn btn-primary full-btn btn-xs" type="button">JSON教材パックを選択して読込</button>
+                <button id="btnApplyBuiltInPack" class="btn btn-outline full-btn btn-xs" type="button">内蔵サンプル（全商情処1級）を適用</button>
+              </div>
+
+              <div class="option-card">
+                <div class="opt-label">💾 手書き・学習履歴バックアップ（backup_*.json）</div>
+                <div class="alert-sub" style="margin-bottom:8px;">キャッシュ消去対策やPC⇔タブレット間のデータ移行に使えます。</div>
+                <input id="inputBackupFile" type="file" accept="application/json,.json" class="hidden" />
+                <div class="row-2">
+                  <button id="btnExportBackup" class="btn btn-dark btn-xs" type="button">⬇ 書き出し</button>
+                  <button id="btnImportBackup" class="btn btn-outline btn-xs" type="button">⬆ 復元</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </div>
+
+    <!-- 本棚モーダル -->
+    <div id="bookshelfModal" class="modal-backdrop">
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <div>
+            <h2>📚 本棚ライブラリ（PDFダイレクト読込）</h2>
+            <p>任意のPDF問題集・プリントを読み込み、手書きノートと学習データを端末内で一元管理します</p>
+          </div>
+          <button id="btnCloseShelf" class="btn btn-ghost btn-sm" type="button">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="dropZone" class="drop-zone">
+            <input id="inputPdfFile" type="file" accept="application/pdf" class="hidden" />
+            <div class="drop-icon">📄⬆️</div>
+            <div class="drop-title">PDFファイルをここにドラッグ＆ドロップ、またはタップして選択</div>
+            <div class="drop-sub">SHA-256ハッシュで書籍を自動識別し、IndexedDBへ表紙・手書きデータを自動保存します</div>
+          </div>
+
+          <div class="shelf-section">
+            <div class="shelf-title">登録済みの教材 (<span id="shelfCount">0</span>冊)</div>
+            <div id="shelfGrid" class="shelf-grid"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
