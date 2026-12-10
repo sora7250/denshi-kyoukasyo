@@ -1,7 +1,7 @@
 {
   "id": "./",
   "name": "汎用デジタル教科書・学習支援プラットフォーム",
-  "short_name": "デジタル教科書",
+  "short_name": "Canvas Dictionary",
   "description": "PDF直接読込・デジタルペン書き込み・単語暗記・無限問題生成・CBT模試統合アプリ",
   "start_url": "./index.html",
   "scope": "./",
